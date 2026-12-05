@@ -112,6 +112,17 @@ a:hover .roll span,button:hover .roll span{transform:translateY(-100%)}
 .menu-link{display:flex;align-items:baseline;gap:1.2rem;padding:.55rem 0;border-bottom:1px solid var(--line);font-family:var(--fd);font-weight:600;font-size:clamp(2rem,7vw,3.4rem);text-transform:uppercase;letter-spacing:-.01em}
 .menu-link em{font-family:var(--fm);font-style:normal;font-size:.9rem;color:var(--acc);letter-spacing:.1em}
 .menu-foot{margin-top:3rem;display:flex;justify-content:space-between;flex-wrap:wrap;gap:1rem;font-family:var(--fm);font-size:11px;letter-spacing:.12em;color:var(--dim)}
+/* menu fallback when the GSAP CDN is unavailable: class-driven open state */
+html.no-gsap .menu-overlay{transition:opacity .45s ease,visibility 0s linear .45s}
+html.no-gsap .menu-overlay.open{visibility:visible;opacity:1;transition:opacity .45s ease}
+html.no-gsap .menu-overlay .menu-link{opacity:0;transform:translateY(44px);transition:opacity .5s ease,transform .55s var(--ease)}
+html.no-gsap .menu-overlay.open .menu-link{opacity:1;transform:none}
+html.no-gsap .menu-overlay.open .menu-link:nth-child(2){transition-delay:.05s}
+html.no-gsap .menu-overlay.open .menu-link:nth-child(3){transition-delay:.1s}
+html.no-gsap .menu-overlay.open .menu-link:nth-child(4){transition-delay:.15s}
+html.no-gsap .menu-overlay.open .menu-link:nth-child(5){transition-delay:.2s}
+html.no-gsap .menu-overlay .menu-foot{opacity:0;transition:opacity .4s ease .2s}
+html.no-gsap .menu-overlay.open .menu-foot{opacity:1}
 
 /* ============ LAYOUT ============ */
 main{position:relative;z-index:1}
@@ -215,10 +226,10 @@ main{position:relative;z-index:1}
 .work-row:hover > *{color:#0d0d0c}
 .work-row:hover .w-index{color:#0d0d0c}
 .work-row:hover .w-arrow{border-color:rgba(13,13,12,.4);color:#0d0d0c;transform:rotate(45deg)}
-.work-preview{position:fixed;top:0;left:0;width:min(29rem,29vw);aspect-ratio:4/3;z-index:60;pointer-events:none;overflow:hidden;opacity:0;visibility:hidden;background:var(--panel);border-radius:4px;transition:opacity .35s ease,visibility .35s}
-.work-preview.is-on{opacity:1;visibility:visible}
-.work-preview img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .4s ease}
-.work-preview img.is-active{opacity:1}
+.work-preview{position:fixed;top:0;left:0;width:min(29rem,29vw);aspect-ratio:4/3;z-index:60;pointer-events:none;overflow:hidden;opacity:0;visibility:hidden;background:var(--panel);border-radius:4px}
+.work-preview img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;transform:scale(1.14);transition:opacity .35s ease,transform .55s ease}
+.work-preview img.active{opacity:1;transform:scale(1);z-index:1}
+.work-preview.docked{width:min(10.5rem,44vw);box-shadow:0 18px 50px rgba(0,0,0,.55)}
 .wp-tag{position:absolute;left:0;bottom:0;z-index:2;background:var(--acc);color:#0d0d0c;font-family:var(--fm);font-size:10px;letter-spacing:.14em;padding:.45rem .8rem}
 
 /* statement */
@@ -299,7 +310,6 @@ footer{border-top:1px solid var(--line);padding:clamp(3.5rem,8vh,6rem) var(--pad
   .nav-desktop{display:none}
   #menuBtn{display:flex}
   .header-meta .hm-txt{display:none}
-  .work-preview{display:none}
 }
 @media (max-width:760px){
   .work-row{grid-template-columns:2.6rem 1fr auto;gap:1rem;padding:1.9rem .4rem}
@@ -1229,50 +1239,122 @@ if(!window.gsap){document.documentElement.classList.remove('js');}
 })();
 </script>
 <script>
-/* Floating work preview — standalone: no GSAP, no reduced-motion gate. */
+/* Mobile menu fallback — only runs when the GSAP CDN failed to load, so the
+   menu button and its links stay operable at phone width in any webview. */
 (function(){
-  /* No pointer gate: on touch devices hover never fires anyway, and any
-     browser that misreports pointer capability would silently kill the
-     preview. Bind unconditionally. */
-  var preview = document.getElementById('workPreview');
-  var list = document.getElementById('workList');
-  if(!preview || !list) return;
-  var rows = list.querySelectorAll('.work-row');
-  var imgs = preview.querySelectorAll('img');
-  if(!rows.length || !imgs.length) return;
-
-  /* Real screenshots of each live project (previews/*.jpg, 800px wide). */
-  var SHOTS = ['previews/tes.jpg','previews/kaizen.jpg','previews/speak-fluently.jpg','previews/smartlife.jpg','previews/vault.jpg','previews/farooq-1st.jpg','previews/farooq-2nd.jpg','previews/florenza.jpg','previews/layercraft.jpg'];
-  imgs.forEach(function(img,i){ if(SHOTS[i]) img.src = SHOTS[i]; });
-  if(typeof PROJECTS !== 'undefined' && PROJECTS){
-    PROJECTS.forEach(function(p,i){ if(SHOTS[i]) p.img = SHOTS[i]; });
+  'use strict';
+  if(window.gsap) return;
+  document.documentElement.classList.add('no-gsap');
+  var btn=document.getElementById('menuBtn'), ov=document.getElementById('menuOverlay');
+  if(!btn||!ov) return;
+  var header=document.getElementById('header');
+  var open=false;
+  function set(o){
+    open=o;
+    btn.classList.toggle('open',o);
+    ov.classList.toggle('open',o);
+    if(header) header.classList.toggle('menu-open',o);
+    btn.setAttribute('aria-label', o?'Close menu':'Menu');
+    document.documentElement.style.overflow=o?'hidden':'';
   }
-
-  var shown=false, tx=innerWidth/2, ty=innerHeight/2, x=tx, y=ty, px=tx, rot=0, raf=null;
-  function clamp(v,a,b){ return Math.max(a, Math.min(b, v)); }
-  function frame(){
-    x += (tx-x)*.14; y += (ty-y)*.14;
-    var target = clamp((tx-px)*.5, -8, 8); px += (tx-px)*.2; rot += (target-rot)*.12;
-    preview.style.transform = 'translate('+x+'px,'+y+'px) translate(-50%,-50%) rotate('+rot.toFixed(2)+'deg)';
-    raf = shown ? requestAnimationFrame(frame) : null;
-  }
-  function kick(){ if(!raf) raf = requestAnimationFrame(frame); }
-  list.addEventListener('mousemove', function(e){ tx=e.clientX; ty=e.clientY; kick(); });
-  list.addEventListener('mouseenter', function(e){
-    tx=e.clientX; ty=e.clientY; x=tx; y=ty; px=tx;
-    shown=true; preview.classList.add('is-on'); kick();
-  });
-  list.addEventListener('mouseleave', function(){
-    shown=false; preview.classList.remove('is-on');
-  });
-  rows.forEach(function(row){
-    row.addEventListener('mouseenter', function(){
-      var i=+row.dataset.index;
-      imgs.forEach(function(img,j){ img.classList.toggle('is-active', j===i); });
-    });
+  btn.addEventListener('click',function(){ set(!open); });
+  ov.querySelectorAll('.menu-link').forEach(function(a){
+    a.addEventListener('click',function(){ set(false); });
   });
 })();
 
+/* Floating work preview — vanilla JS, no GSAP dependency.
+   Desktop: follows the cursor over the work list.
+   Touch / small screens: docks at the bottom-right corner and switches to
+   the image of the project row passing through the middle of the screen
+   while scrolling. TES (row 01) is the default image. */
+(function(){
+  'use strict';
+  var preview=document.getElementById('workPreview');
+  var list=document.getElementById('workList');
+  if(!preview||!list) return;
+  var imgs=Array.prototype.slice.call(preview.querySelectorAll('img'));
+  var rows=Array.prototype.slice.call(list.querySelectorAll('.work-row'));
+  if(!rows.length||!imgs.length) return;
+
+  /* Real screenshots of each live project (previews/*.jpg, 800px wide). */
+  var SHOTS=['previews/tes.jpg','previews/kaizen.jpg','previews/speak-fluently.jpg','previews/smartlife.jpg','previews/vault.jpg','previews/farooq-1st.jpg','previews/farooq-2nd.jpg','previews/florenza.jpg','previews/layercraft.jpg'];
+  imgs.forEach(function(img,i){ if(SHOTS[i]) img.src=SHOTS[i]; });
+  if(typeof PROJECTS!=='undefined'&&PROJECTS){
+    PROJECTS.forEach(function(p,i){ if(SHOTS[i]) p.img=SHOTS[i]; });
+  }
+
+  var REDUCED=matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var active=-1, shown=false, alpha=0;
+  var x=innerWidth/2, y=innerHeight/2, tx=x, ty=y, rot=0, prevX=x;
+
+  function isFollow(){
+    return matchMedia('(hover: hover) and (pointer: fine)').matches && innerWidth>900;
+  }
+  var follow=isFollow();
+
+  function setActive(i){
+    if(i===active||!imgs[i]) return;
+    active=i;
+    imgs.forEach(function(img,j){ img.classList.toggle('active', j===i); });
+  }
+  setActive(0);
+
+  function dockTarget(){
+    tx=innerWidth-preview.offsetWidth-14;
+    ty=innerHeight-preview.offsetHeight-14;
+  }
+  function applyMode(){
+    follow=isFollow();
+    preview.classList.toggle('docked', !follow);
+    preview.style.transformOrigin=follow?'50% 50%':'100% 100%';
+    if(follow){ shown=false; }else{ dockTarget(); x=tx; y=ty; }
+  }
+
+  list.addEventListener('mousemove',function(e){ if(follow){ tx=e.clientX; ty=e.clientY; } });
+  list.addEventListener('mouseenter',function(e){ if(follow){ tx=e.clientX; ty=e.clientY; shown=true; } });
+  list.addEventListener('mouseleave',function(){ if(follow) shown=false; });
+  rows.forEach(function(row){
+    row.addEventListener('mouseenter',function(){ if(follow) setActive(+row.dataset.index); });
+  });
+
+  if('IntersectionObserver' in window){
+    var rowIO=new IntersectionObserver(function(entries){
+      if(follow) return;
+      entries.forEach(function(en){ if(en.isIntersecting) setActive(+en.target.dataset.index); });
+    },{rootMargin:'-42% 0px -42% 0px'});
+    rows.forEach(function(r){ rowIO.observe(r); });
+    var listIO=new IntersectionObserver(function(entries){
+      if(follow) return;
+      entries.forEach(function(en){ shown=en.isIntersecting; });
+    });
+    listIO.observe(list);
+  }
+
+  addEventListener('resize',applyMode);
+  applyMode();
+
+  (function frame(){
+    if(!follow) dockTarget();
+    var k=REDUCED?1:.12;
+    x+=(tx-x)*k; y+=(ty-y)*k;
+    var targetRot=(!follow||REDUCED)?0:Math.max(-9,Math.min(9,(tx-prevX)*.55));
+    prevX+=(tx-prevX)*.2;
+    rot+=(targetRot-rot)*.12;
+    alpha+=((shown?1:0)-alpha)*(REDUCED?1:.16);
+    if(alpha<.01&&!shown){
+      preview.style.visibility='hidden';
+    }else{
+      var sc=.88+.12*alpha;
+      preview.style.visibility='visible';
+      preview.style.opacity=alpha.toFixed(3);
+      preview.style.transform=follow
+        ? 'translate('+x+'px,'+y+'px) translate(-50%,-50%) rotate('+rot.toFixed(2)+'deg) scale('+sc.toFixed(3)+')'
+        : 'translate('+x+'px,'+y+'px) scale('+sc.toFixed(3)+')';
+    }
+    requestAnimationFrame(frame);
+  })();
+})();
 </script>
 </body>
 </html>
